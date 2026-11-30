@@ -54,11 +54,26 @@ def png(width, height, rows):
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(rows, 9)) + chunk(b'IEND', b'')
 
 
-# The preview's still contour plate (index.html, article::after): the spectrum at 65% on #15161b, seen
-# through 2px rings every 16 CSS px centred at 88% 42%, cut off along the rotated box's left edge.
-PLATE, PLATE_OPACITY, RING_CENTRE, CUT_ANGLE, CUT_AT = '#15161b', .65, (.88, .42), 66, .47
-# The spectrum spans the rotated box, not the page: cold at the cut, mid at the ring centre, hot off-screen.
-SPECTRUM_AT = (.42, .88, 1.3)
+# The preview's still contour plate (index.html, article::after) as drawn at full size, 718 CSS px
+# wide, scaled to the page width so the ring count and the edge stay put at any window size: the
+# spectrum at 65% on #15161b behind 2px rings every 16 design px, centred at 88% 42%.
+PLATE, PLATE_OPACITY, RING_CENTRE, DESIGN_WIDTH = '#15161b', .65, (.88, .42), 718
+# The rotated box (rotate(-24deg)) turns the 105deg spectrum to 81deg; it spans the box's 695px
+# gradient line, mid at the ring centre. The box's left edge, 280px from the ring centre, runs at 66deg.
+SPECTRUM_ANGLE, SPECTRUM_HALF, CUT_ANGLE, CUT_DISTANCE = 81, 347, 66, 280
+# The rings fade out across that edge instead of ending on it: plate from 14vw inside, clear 10vw past.
+FADE_VW = (-14, 10)
+
+
+def design_vw(px):
+    return px * 100 / DESIGN_WIDTH
+
+
+def at_ring_centre(degrees, offset_vw):
+    # The ring centre's position on a viewport-sized linear-gradient line (the wallpaper is fixed), plus
+    # offset_vw: 88% of the width along the angle's sine and 58% of the height (100% - 42%) along its cosine.
+    a = math.radians(degrees)
+    return RING_CENTRE[0] * 100 * math.sin(a) + offset_vw, (1 - RING_CENTRE[1]) * 100 * math.cos(a)
 
 
 def plate_stops(palette):
@@ -66,40 +81,72 @@ def plate_stops(palette):
 
 
 def newtab_css(palette):
-    cx, cy = (f'{round(v * 100)}%' for v in RING_CENTRE)
+    def at(degrees, offset_vw):
+        w, h = at_ring_centre(degrees, offset_vw)
+        return f'calc({w:.2f}vw + {h:.2f}vh)'
+
+    def vw(px):
+        return f'{design_vw(px):.3f}vw'
+
+    cut, half = -design_vw(CUT_DISTANCE), design_vw(SPECTRUM_HALF)
     cold, mid, hot = plate_stops(palette)
-    return (f'linear-gradient({CUT_ANGLE}deg, {PLATE} {CUT_AT:.0%}, transparent {CUT_AT:.0%}), '
-            f'repeating-radial-gradient(circle at {cx} {cy}, {PLATE} 0 8px, transparent 9px 10px, {PLATE} 11px 16px), '
-            f'linear-gradient(105deg, {cold} {SPECTRUM_AT[0]:.0%}, {mid} {SPECTRUM_AT[1]:.0%}, {hot} {SPECTRUM_AT[2]:.0%})')
+    wallpaper = (f'linear-gradient({CUT_ANGLE}deg, {PLATE} {at(CUT_ANGLE, cut + FADE_VW[0])}, transparent {at(CUT_ANGLE, cut + FADE_VW[1])}), '
+                 f'repeating-radial-gradient(circle at {RING_CENTRE[0]:.0%} {RING_CENTRE[1]:.0%}, {PLATE} 0 {vw(8)}, transparent {vw(9)} {vw(10)}, {PLATE} {vw(11)} {vw(16)}), '
+                 f'linear-gradient({SPECTRUM_ANGLE}deg, {cold} {at(SPECTRUM_ANGLE, -half)}, {mid} {at(SPECTRUM_ANGLE, 0)}, {hot} {at(SPECTRUM_ANGLE, half)})')
+    # The plate is dark under any Firefox theme, so the page takes the preview's ink, and the logo sits
+    # on the plate as the preview's headline does (article h2 span). A Customize wallpaper keeps its own.
+    return f''':root {{
+  --tf-newtab-wallpaper: {wallpaper};
+}}
+@-moz-document url("about:home"), url("about:newtab") {{
+  :where(body:not([style*="--newtab-wallpaper:"])) {{
+    color-scheme: dark !important;
+    --newtab-contextual-text-primary-color: #efece5 !important;
+    --newtab-text-primary-color: #efece5 !important;
+    --newtab-background-color: {PLATE} !important;
+    .logo-and-wordmark .wordmark::before {{
+      width: fit-content;
+      margin-inline: auto;
+      padding: 0.5em 1ch;
+      background-color: {PLATE};
+    }}
+  }}
+}}
+'''
 
 
-def gradient_position(x, y, width, height, degrees):
-    # Where (x, y) falls along a CSS linear-gradient line, 0 at the start and 1 at the end.
+def gradient_offset(x, y, width, height, degrees):
+    # Distance of (x, y) along a CSS linear-gradient line from its start, in the same units as x and y.
     a = math.radians(degrees)
     dx, dy = math.sin(a), -math.cos(a)
     length = abs(width * dx) + abs(height * dy)
-    return ((x - width / 2) * dx + (y - height / 2) * dy) / length + .5
+    return (x - width / 2) * dx + (y - height / 2) * dy + length / 2
 
 
-def newtab_png(palette, width=2880, height=1800, scale=2):
+def newtab_png(palette, width=1440, height=900, scale=2):
     # The same plate rasterised for a 1440x900 window at 2x; Firefox scales uploads to cover.
     plate, ramp = rgb(PLATE), list(map(rgb, plate_stops(palette)))
+    vw, vh = width / 100, height / 100
     cx, cy = RING_CENTRE[0] * width, RING_CENTRE[1] * height
+    px = lambda w_h: w_h[0] * vw + w_h[1] * vh
+    cut = -design_vw(CUT_DISTANCE)
+    fade_from, fade_to = (px(at_ring_centre(CUT_ANGLE, cut + f)) for f in FADE_VW)
+    half = design_vw(SPECTRUM_HALF) * vw
+    mid_at = px(at_ring_centre(SPECTRUM_ANGLE, 0))
     rows = bytearray()
-    for y in range(height):
+    for row in range(height * scale):
         rows.append(0)
-        for x in range(width):
-            m = math.hypot(x - cx, y - cy) / scale % 16
-            ring = min(1., max(0., m - 8, 11 - m)) if 8 < m < 11 else 0.
-            ring = 1. if 9 <= m <= 10 else ring
-            if gradient_position(x, y, width, height, CUT_ANGLE) < CUT_AT:
-                ring = 0.
-            t = gradient_position(x, y, width, height, 105)
-            a, b, c = SPECTRUM_AT
-            lo, hi, k = ((ramp[0], ramp[1], (t - a) / (b - a)) if t < b else (ramp[1], ramp[2], (t - b) / (c - b)))
-            k = min(1., max(0., k))
-            rows.extend(mix(plate, mix(lo, hi, k), ring))
-    return png(width, height, rows)
+        y = (row + .5) / scale
+        for column in range(width * scale):
+            x = (column + .5) / scale
+            m = math.hypot(x - cx, y - cy) * DESIGN_WIDTH / width % 16
+            ring = 1. if 9 <= m <= 10 else (min(1., max(0., m - 8, 11 - m)) if 8 < m < 11 else 0.)
+            fade = gradient_offset(x, y, width, height, CUT_ANGLE)
+            ring *= min(1., max(0., (fade - fade_from) / (fade_to - fade_from)))
+            k = (gradient_offset(x, y, width, height, SPECTRUM_ANGLE) - mid_at) / half
+            lo, hi, k = (ramp[0], ramp[1], k + 1) if k < 0 else (ramp[1], ramp[2], k)
+            rows.extend(mix(plate, mix(lo, hi, min(1., max(0., k))), ring))
+    return png(width * scale, height * scale, rows)
 
 
 def build(name, palette):
@@ -129,8 +176,7 @@ def build(name, palette):
             archive.writestr(ZipInfo(path), data, compress_type=ZIP_DEFLATED)
     # A Firefox theme cannot paint about:newtab, so each theme also ships the preview's contour plate
     # for it: a CSS snippet for textfox's --tf-newtab-wallpaper, and a PNG to upload in Customize.
-    (OUT / f'{slug}-newtab.css').write_text(
-        f':root {{\n  --tf-newtab-wallpaper: {newtab_css(palette)};\n}}\n')
+    (OUT / f'{slug}-newtab.css').write_text(newtab_css(palette))
     (OUT / f'{slug}-wallpaper.png').write_bytes(newtab_png(palette))
 
 

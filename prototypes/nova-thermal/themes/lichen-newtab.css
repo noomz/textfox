@@ -1,3 +1,17 @@
 :root {
-  --tf-newtab-wallpaper: linear-gradient(66deg, #15161b 47%, transparent 47%), repeating-radial-gradient(circle at 88% 42%, #15161b 0 8px, transparent 9px 10px, #15161b 11px 16px), linear-gradient(105deg, #558b88 42%, #7c9364 88%, #a97843 130%);
+  --tf-newtab-wallpaper: linear-gradient(66deg, #15161b calc(27.39vw + 23.59vh), transparent calc(51.39vw + 23.59vh)), repeating-radial-gradient(circle at 88% 42%, #15161b 0 1.114vw, transparent 1.253vw 1.393vw, #15161b 1.532vw 2.228vw), linear-gradient(81deg, #558b88 calc(38.59vw + 9.07vh), #7c9364 calc(86.92vw + 9.07vh), #a97843 calc(135.25vw + 9.07vh));
+}
+@-moz-document url("about:home"), url("about:newtab") {
+  :where(body:not([style*="--newtab-wallpaper:"])) {
+    color-scheme: dark !important;
+    --newtab-contextual-text-primary-color: #efece5 !important;
+    --newtab-text-primary-color: #efece5 !important;
+    --newtab-background-color: #15161b !important;
+    .logo-and-wordmark .wordmark::before {
+      width: fit-content;
+      margin-inline: auto;
+      padding: 0.5em 1ch;
+      background-color: #15161b;
+    }
+  }
 }

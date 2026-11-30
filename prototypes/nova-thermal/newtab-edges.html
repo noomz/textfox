@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thermal Atlas · new tab edge options</title>
+<style>
+:root { color-scheme: dark; --plate: #15161b; --ink: #efece5; font: 14px/1.5 ui-monospace, Menlo, monospace; }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100vh; }
+body { background-color: var(--plate); background-attachment: fixed; color: var(--ink); }
+main { display: grid; justify-items: center; gap: 28px; padding-top: 15vh; }
+/* The plate backs the logo, as the design backs its headline (index.html: article h2 span). */
+pre { margin: 0; padding: .5em 1ch; background: var(--plate); font-weight: 600; }
+.search { width: min(600px, 80vw); padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--plate) 50%, var(--ink)); background: color-mix(in srgb, var(--plate) 90%, var(--ink)); color: color-mix(in srgb, var(--ink) 60%, var(--plate)); }
+.sites { display: flex; gap: 22px; }
+.sites span { display: grid; place-items: center; gap: 6px; font-size: 12px; }
+.sites span::before { content: ''; width: 56px; height: 56px; border: 1px solid color-mix(in srgb, var(--plate) 50%, var(--ink)); background: color-mix(in srgb, var(--plate) 90%, var(--ink)); }
+form { position: fixed; inset: 12px auto auto 12px; display: grid; gap: 8px; padding: 12px 14px; background: color-mix(in srgb, var(--plate) 88%, transparent); border: 1px solid #48484e; font-size: 12px; max-width: 330px; }
+fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+legend { text-transform: uppercase; letter-spacing: .09em; margin-bottom: 4px; color: #c3c0bd; }
+p { margin: 0; color: #c3c0bd; }
+a { color: var(--ink); }
+</style>
+</head>
+<body>
+<form>
+  <fieldset><legend>Edge</legend>
+    <label><input type="radio" name="edge" value="current"> Current (hard cut, 16px rings)</label>
+    <label><input type="radio" name="edge" value="a" checked> A · soft diagonal (shipped)</label>
+    <label><input type="radio" name="edge" value="b"> B · radial fade</label>
+  </fieldset>
+  <fieldset><legend>Palette</legend>
+    <label><input type="radio" name="palette" value="aurora"> Aurora</label>
+    <label><input type="radio" name="palette" value="lichen"> Lichen</label>
+    <label><input type="radio" name="palette" value="cinder" checked> Cinder</label>
+  </fieldset>
+  <p>A and B scale with the window: resize it. Design reference: <a href="index.html">Thermal Atlas</a>.</p>
+</form>
+<main aria-label="New tab mock">
+<pre>   __            __  ____
+  / /____  _  __/ /_/ __/___  _  __
+ / __/ _ \| |/_/ __/ /_/ __ \| |/_/
+/ /_/  __/&gt;  &lt;/ /_/ __/ /_/ /&gt;  &lt;
+\__/\___/_/|_|\__/_/  \____/_/|_|</pre>
+<div class="search">Search with DuckDuckGo or enter address</div>
+<div class="sites"><span>Trip.com</span><span>Temu</span><span>Google</span><span>GitHub</span><span>Reddit</span></div>
+</main>
+<script>
+// Same palettes and plate as tools/build-thermal-themes.py: the spectrum at 65% on #15161b.
+const PALETTES = {aurora: ['#7ddbed', '#b398fa', '#ff9568'], lichen: ['#77cac2', '#b4d68b', '#f9ac59'], cinder: ['#a2b3f5', '#e789a4', '#ffd38b']};
+const PLATE = '#15161b';
+const hex = c => c.slice(1).match(/../g).map(h => parseInt(h, 16));
+const mix = (a, b, t) => '#' + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+const stops = p => PALETTES[p].map(c => mix(PLATE, c, .65));
+
+function current(p) {
+  const [cold, mid, hot] = stops(p);
+  return 'linear-gradient(66deg, #15161b 47%, transparent 47%), repeating-radial-gradient(circle at 88% 42%, #15161b 0 8px, transparent 9px 10px, #15161b 11px 16px), ' +
+    'linear-gradient(105deg, ' + cold + ' 42%, ' + mid + ' 88%, ' + hot + ' 130%)';
+}
+// The design's 718px plate scaled to the page width: rings every 16/718 of it, the ramp along the
+// rotated box (105deg - 24deg) centred on the rings, the box edge 280px from the ring centre at 66deg.
+const K = 100 / 718, rad = d => d * Math.PI / 180;
+const vw = x => (x * K).toFixed(3) + 'vw';
+const along = a => [88 * Math.sin(rad(a)), 58 * Math.cos(rad(a))];
+const at = (a, offset) => { const [w, h] = along(a); return 'calc(' + (w + offset).toFixed(2) + 'vw + ' + h.toFixed(2) + 'vh)'; };
+const rings = 'repeating-radial-gradient(circle at 88% 42%, #15161b 0 ' + vw(8) + ', transparent ' + vw(9) + ' ' + vw(10) + ', #15161b ' + vw(11) + ' ' + vw(16) + ')';
+const ramp = p => { const [cold, mid, hot] = stops(p), h = 347 * K; return 'linear-gradient(81deg, ' + cold + ' ' + at(81, -h) + ', ' + mid + ' ' + at(81, 0) + ', ' + hot + ' ' + at(81, h) + ')'; };
+const cut = -280 * K;
+const EDGES = {
+  current,
+  a: p => 'linear-gradient(66deg, #15161b ' + at(66, cut - 14) + ', transparent ' + at(66, cut + 10) + '), ' + rings + ', ' + ramp(p),
+  b: p => 'radial-gradient(circle at 88% 42%, transparent ' + vw(180) + ', #15161b ' + vw(420) + '), ' + rings + ', ' + ramp(p),
+};
+const form = document.querySelector('form');
+function paint() {
+  const value = name => form.querySelector('input[name="' + name + '"]:checked').value;
+  document.body.style.backgroundImage = EDGES[value('edge')](value('palette'));
+}
+form.addEventListener('change', paint);
+paint();
+</script>
+</body>
+</html>
