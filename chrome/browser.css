@@ -253,6 +253,11 @@ body,
       content: "active split" !important;
     }
   }
+  /* Firefox 163 rings the active panel with an outline on ::after (z-index 1, painted over the
+     title, B31). textfox's border and outline are the panel's only frame (V17). */
+  &::after {
+    content: none !important;
+  }
   .browserContainer {
     overflow: visible !important;
   }
