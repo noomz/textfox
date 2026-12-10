@@ -25,9 +25,24 @@ headed inside it, `grim` captures. For each title present:
   color or images under the box shows the title as a patch.
   Over theme art (`--art`, V19) the box's paint is not one color, so the title
   with its text (and text shadow) made transparent must paint what the capture with it hidden
-  shows, pixel for pixel within BLEND, across the title's glyph box except the
-  border rows it covers; and in those border rows it must differ from that
-  capture (which shows the line) in HIDES of the pixels: the title hides the line.
+  and its box's frame removed (below) shows, pixel for pixel within BLEND, across the
+  title's glyph box except the border rows it covers; and in those border rows it must
+  differ from the capture with it hidden (which shows the line) in HIDES of the pixels:
+  the title hides the line.
+- no line through it: art or not, the title with its text made transparent must paint,
+  across its glyph box, the same with its box's frame removed (border and outline colors
+  transparent, no box shadow, on the box and its `::after`), within BLEND. A border, outline
+  or shadow of the box that paints over the title, or shows through it, fails: Firefox 163
+  rings the active split panel with an outline on `::after` (z-index 1, after the title,
+  B31). The title stays in the reference: hidden, its box shows what lies above the
+  border, which may not be the box's paint
+  (nova-ash, sidebar). The frame rule loads as a user sheet with ID specificity:
+  textfox's `!important` frame declarations are user origin and would beat an author
+  sheet's.
+
+After those titles are judged, the run opens a split view and judges its two titles the
+same way: `split` on the panel not shown (`.split-view-panel:not(.deck-selected)`) and
+`active split` on the shown one (`.split-view-panel.deck-selected`).
 
 `--theme ID[:light|dark]` (repeatable) or `--themes default|every` runs the matrix
 with that Firefox theme active (ff_themes.py, V15). `--art images|gradient` turns
@@ -79,6 +94,11 @@ TITLES = {
     'find': ('findbar:not([hidden])', "gBrowser.selectedTab._findBar ?? document.querySelector('findbar:not([hidden])')",
              ('classic', 'revamp')),
 }
+# Judged after the split view opens, in every layout.
+SPLIT_TITLES = {
+    'split': '.split-view-panel:not(.deck-selected)',
+    'active-split': '.split-view-panel.deck-selected',
+}
 BLEND = 4  # per channel: title background vs the box paint beside it
 REF_X, REF_Y = 420, 300  # CSS px: where the reference copy of a title paints
 
@@ -92,6 +112,8 @@ const HOSTS = {
   'sidebar': () => document.getElementById('sidebar-box'),
   'tools': () => document.querySelector('sidebar-main')?.shadowRoot?.querySelector('.buttons-wrapper'),
   'find': () => document.querySelector('findbar:not([hidden])'),
+  'split': () => document.querySelector('.split-view-panel:not(.deck-selected)'),
+  'active-split': () => document.querySelector('.split-view-panel.deck-selected'),
 };
 """
 
@@ -152,6 +174,28 @@ sheet.replaceSync(css);
 return true;
 """
 
+USER_STYLE_JS = r"""
+const [css] = arguments;
+const utils = window.windowUtils;
+if (window._tfTitleUserSheet) utils.removeSheetUsingURIString(window._tfTitleUserSheet, utils.USER_SHEET);
+window._tfTitleUserSheet = css ? 'data:text/css,' + encodeURIComponent(css) : null;
+if (css) utils.loadSheetUsingURIString(window._tfTitleUserSheet, utils.USER_SHEET);
+return true;
+"""
+
+# Firefox swaps the urlbar's search glass for the engine icon about 30 s after startup, mid-run.
+SEARCH_ICON_JS = r"""
+const done = arguments[0];
+ChromeUtils.importESModule('moz-src:///toolkit/components/search/SearchService.sys.mjs').SearchService.init()
+  .then(() => gURLBar.searchModeSwitcher.updateSearchIcon()).then(() => done(true));
+"""
+
+SPLIT_JS = r"""
+const first = gBrowser.selectedTab;
+const second = gBrowser.addTrustedTab('about:blank');
+gBrowser.addTabSplitView([first, second], {insertBefore: first});
+"""
+
 
 def free_port():
     with socket.socket() as sock:
@@ -163,8 +207,9 @@ class Shooter:
     def __init__(self, m, display, directory):
         self.m, self.display, self.directory, self.n = m, display, Path(directory), 0
 
-    def shoot(self, chrome_css='', shadow_css=''):
+    def shoot(self, chrome_css='', shadow_css='', user_css=''):
         self.m.execute_script(SHADOW_STYLE_JS, script_args=[shadow_css], sandbox='system')
+        self.m.execute_script(USER_STYLE_JS, script_args=[user_css], sandbox='system')
         self.m.execute_async_script(CHROME_STYLE_JS, script_args=[FREEZE + chrome_css], sandbox='system')
         time.sleep(.4)
         self.n += 1
@@ -229,14 +274,14 @@ def line_hidden(clear, hidden, here, top, bottom):
 HIDES = 0.9  # share of the border line under a title the title must cover
 
 
-def patch_pixels(clear, hidden, here, top, bottom):
-    """Pixels of the title's glyph box, outside the border rows top..bottom it covers, where the
-    title with transparent text differs from the capture with the title hidden by more than BLEND."""
+def patch_pixels(clear, other, here, skip=range(0)):
+    """Pixels of the title's glyph box, outside the rows in skip, where the title with transparent
+    text differs from the other capture by more than BLEND."""
     width, height, a = paint_display.read_ppm(clear)
-    _, _, b = paint_display.read_ppm(hidden)
+    _, _, b = paint_display.read_ppm(other)
     count = total = 0
     for y in range(here['y'], here['y'] + here['height']):
-        if top - 1 <= y <= bottom:
+        if y in skip:
             continue
         for x in range(here['x'], here['x'] + here['width']):
             i = (y * width + x) * 3
@@ -289,10 +334,18 @@ def measure(m, shooter, name, selector, geometry, dpr, art=False):
     if hits:
         failures.append(f'{name}: title overlaps {hits[:3]}')
     record['overlaps'] = hits
+    transparent = f'{selector}::before {{ color: transparent !important; text-shadow: none !important; }}'
+    host = f':is({selector}):not(#tf-none):not(#tf-none)'
+    no_frame = (f'{host}, {host}::after {{ border-color: transparent !important; '
+                'outline-color: transparent !important; box-shadow: none !important; }')
+    clear = shooter.shoot(*css(transparent))
+    count, total = patch_pixels(clear, shooter.shoot(*css(transparent), user_css=no_frame), here)
+    record['frameLine'] = {'pixels': count, 'of': total}
+    if count:
+        failures.append(f"{name}: a line crosses the title: {count} of {total} pixels differ from the box's paint "
+                        'without its frame')
     if art:
-        clear = shooter.shoot(*css(f'{selector}::before {{ color: transparent !important; '
-                                         'text-shadow: none !important; }}'))
-        count, total = patch_pixels(clear, hidden, here, top, bottom)
+        count, total = patch_pixels(clear, shooter.shoot(*css(hide), user_css=no_frame), here, range(top - 1, bottom + 1))
         record['patch'] = {'pixels': count, 'of': total}
         if not total:
             raise RuntimeError(f'{name}: no title pixels outside the border rows to compare')
@@ -356,6 +409,7 @@ def run(display, nova, layout, dpp, expect_version, theme=None, art='none'):
             m = connect(port)
             m.set_context('chrome')
             wait(m, 'return gBrowserInit.delayedStartupFinished', 'Firefox startup')
+            m.execute_async_script(SEARCH_ICON_JS, sandbox='system')
             meta = m.execute_script(
                 "return {version: Services.appinfo.version, build: Services.appinfo.appBuildID, dpr: devicePixelRatio,"
                 " nova: Services.prefs.getBoolPref('browser.nova.enabled')}", sandbox='system')
@@ -376,16 +430,24 @@ def run(display, nova, layout, dpp, expect_version, theme=None, art='none'):
             time.sleep(2)
             shooter = Shooter(m, display, directory)
             records, failures = [], []
-            for title, (selector, lookup, layouts) in TITLES.items():
-                if layout not in layouts:
-                    continue
-                geometry = m.execute_script(PARSE_JS + HOSTS_JS + GEOMETRY_JS, script_args=[title], sandbox='system')
-                if geometry is None:
-                    raise RuntimeError(f'{title}: box or title not shown in the {layout} layout')
-                record, problems = measure(m, shooter, title, selector, geometry, meta['dpr'],
-                                           art=meta['art']['expected'])
-                records.append(record)
-                failures += problems
+
+            def judge(titles):
+                for title, selector in titles:
+                    geometry = m.execute_script(PARSE_JS + HOSTS_JS + GEOMETRY_JS, script_args=[title],
+                                                sandbox='system')
+                    if geometry is None:
+                        raise RuntimeError(f'{title}: box or title not shown in the {layout} layout')
+                    record, problems = measure(m, shooter, title, selector, geometry, meta['dpr'],
+                                               art=meta['art']['expected'])
+                    records.append(record)
+                    failures.extend(problems)
+
+            judge((title, selector) for title, (selector, lookup, layouts) in TITLES.items() if layout in layouts)
+            m.execute_script(SPLIT_JS, sandbox='system')
+            wait(m, 'return gBrowser.tabpanels.splitViewPanels.length === 2', 'split view')
+            m.execute_script("document.activeElement?.blur(); gBrowser.selectedBrowser.focus()", sandbox='system')
+            time.sleep(2)
+            judge(SPLIT_TITLES.items())
             return meta, records, failures
         finally:
             try:
