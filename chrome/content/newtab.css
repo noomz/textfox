@@ -39,6 +39,8 @@
       width: unset !important;
       &::before {
         content: var(--tf-newtab-logo);
+        /* ASCII art only aligns in a fixed-width face, whatever --tf-font-family is */
+        font-family: ui-monospace, "SF Mono", Consolas, monospace;
         white-space: pre-wrap;
         display: block;
         color: var(--newtab-contextual-text-primary-color);
