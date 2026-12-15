@@ -110,6 +110,12 @@ in
         description = "ASCII logo used for new tab page";
       };
 
+      newtabLogoFont = mkOption {
+        type = str;
+        default = "ui-monospace, \"SF Mono\", Consolas, monospace";
+        description = "Font family of the new tab ASCII logo. Keep it fixed-width, or the art misaligns.";
+      };
+
       newtabWallpaper = mkOption {
         type = str;
         default = "none";
@@ -271,6 +277,7 @@ in
           --tf-sidebar-bg: ${cfg.colors.sidebar.background};
           --tf-sidebar-fg: ${cfg.colors.sidebar.text};
           --tf-newtab-logo: "${cfg.newtabLogo}";
+          --tf-newtab-logo-font: ${cfg.newtabLogoFont};
           --tf-newtab-wallpaper: ${cfg.newtabWallpaper};
           --tf-navbar-margin: ${cfg.navbar.margin};
           --tf-navbar-padding: ${cfg.navbar.padding};
