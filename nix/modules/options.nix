@@ -63,6 +63,12 @@ in
         description = "ASCII logo used for new tab page";
       };
 
+      newtabLogoFont = mkOption {
+        type = str;
+        default = "ui-monospace, \"SF Mono\", Consolas, monospace";
+        description = "Font family of the new tab ASCII logo. Keep it fixed-width, or the art misaligns.";
+      };
+
       background.color = mkOption {
         type = str;
         default = "var(--lwt-accent-color, -moz-dialog)";
@@ -200,6 +206,7 @@ in
           --tf-theme-images: ${if cfg.themeImages then "1" else "0"};
           --tf-theme-scrim: ${cfg.themeScrim};
           --tf-newtab-logo: "${cfg.newtabLogo}";
+          --tf-newtab-logo-font: ${cfg.newtabLogoFont};
           --tf-navbar-margin: ${cfg.navbar.margin};
           --tf-navbar-padding: ${cfg.navbar.padding};
           --tf-bookmarks-alignment: ${cfg.bookmarks.alignment};
